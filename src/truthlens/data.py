@@ -49,7 +49,7 @@ def clean_text(text: str) -> str:
 
 
 def load_welfake(path: str | Path) -> pd.DataFrame:
-    """Return a DataFrame with columns `text` and `label`, deduplicated."""
+    """Return a DataFrame with columns `title`, `text` (title + body) and `label`, deduplicated."""
     df = pd.read_csv(path)
     missing = {"title", "text", "label"} - set(df.columns)
     if missing:
@@ -58,6 +58,7 @@ def load_welfake(path: str | Path) -> pd.DataFrame:
     title = df["title"].fillna("").astype(str).map(clean_title)
     body = df["text"].fillna("").astype(str).map(clean_text)
     out = pd.DataFrame({
+        "title": title,
         "text": (title + ". " + body).str.strip(". "),
         "label": (df["label"] == WELFAKE_FAKE_VALUE).astype(int),
     })
@@ -70,6 +71,22 @@ def load_welfake(path: str | Path) -> pd.DataFrame:
 
 
 def split(df: pd.DataFrame, test_size: float = 0.2, seed: int = 42):
-    return train_test_split(
-        df["text"], df["label"], test_size=test_size, random_state=seed, stratify=df["label"]
-    )
+    """Split by article, so an article and its own headline land on the same side."""
+    return train_test_split(df, test_size=test_size, random_state=seed, stratify=df["label"])
+
+
+def headlines(df: pd.DataFrame, exclude: set[str] = frozenset()) -> pd.DataFrame:
+    """Headline-only rows (`text` = title), deduplicated, minus any titles in `exclude`.
+
+    The extension scores headlines on their own. A model that only ever saw full
+    articles learns "no 'said', no 'on Tuesday' = fake", and short real headlines
+    have neither, so it also needs to see headlines by themselves.
+    """
+    h = df.loc[df["title"].str.len() > 0, ["title", "label"]].rename(columns={"title": "text"})
+    h = h.drop_duplicates(subset="text")
+    return h[~h["text"].isin(exclude)]
+
+
+def training_rows(df: pd.DataFrame) -> pd.DataFrame:
+    """Full articles plus their headlines on their own."""
+    return pd.concat([df[["text", "label"]], headlines(df)], ignore_index=True)

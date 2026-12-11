@@ -25,8 +25,8 @@ def csv(tmp_path):
     ]
     rows = []
     for i in range(5):  # repeat with a suffix so rows aren't exact duplicates
-        rows += [{"title": t, "text": f"{b} ({i})", "label": FAKE} for t, b in fake]
-        rows += [{"title": t, "text": f"{b} ({i})", "label": REAL} for t, b in real]
+        rows += [{"title": f"{t} ({i})", "text": f"{b} ({i})", "label": FAKE} for t, b in fake]
+        rows += [{"title": f"{t} ({i})", "text": f"{b} ({i})", "label": REAL} for t, b in real]
     rows += [rows[0], {"title": None, "text": None, "label": REAL}]  # a duplicate and an empty row
     path = tmp_path / "welfake.csv"
     pd.DataFrame(rows).to_csv(path)
@@ -47,7 +47,7 @@ def test_clean_text_strips_boilerplate():
 
 def test_load_maps_labels_and_drops_dupes_and_empties(csv):
     df = data.load_welfake(csv)
-    assert list(df.columns) == ["text", "label"]
+    assert list(df.columns) == ["title", "text", "label"]
     assert len(df) == 30
     assert df["label"].sum() == 15
     assert not df["text"].str.contains("Reuters").any()
@@ -61,13 +61,29 @@ def test_load_rejects_wrong_columns(tmp_path):
         data.load_welfake(path)
 
 
+def test_split_keeps_article_and_headline_together(csv):
+    df = data.load_welfake(csv)
+    train_df, test_df = data.split(df)
+    assert not set(train_df["title"]) & set(test_df["title"])
+    rows = data.training_rows(train_df)
+    assert len(rows) == len(train_df) * 2  # every article plus its headline
+    assert set(train_df["title"]) <= set(rows["text"])
+
+
+def test_headlines_excludes_titles_seen_in_training(csv):
+    df = data.load_welfake(csv)
+    seen = set(df["title"].head(4))
+    assert not set(data.headlines(df, exclude=seen)["text"]) & seen
+
+
 def test_train_end_to_end(csv, tmp_path):
     out = tmp_path / "m.joblib"
     metrics = train.run(str(csv), str(out))
 
-    assert metrics["accuracy"] >= 0.8
+    assert metrics["test"]["articles"]["accuracy"] >= 0.8
+    assert metrics["test"]["headlines"]["rows"] > 0
     saved = json.loads(out.with_suffix(".metrics.json").read_text())
-    assert saved["test_rows"] == metrics["test_rows"]
+    assert saved["test"] == metrics["test"]
 
     m = model.load(out)
     fake_score, real_score = model.score(m, [
