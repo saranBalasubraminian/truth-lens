@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Truth Lens",
+  "version": "0.1.0",
+  "description": "Scores how misleading-styled the headlines on a page are, and shows the words behind each score. Scores style, not facts.",
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": ["http://localhost:8000/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "Truth Lens" }
+}
